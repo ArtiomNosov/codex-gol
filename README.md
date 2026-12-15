@@ -1,8 +1,12 @@
 # Gol for Codex
 
+[English](#english) · [Русский](#русский)
+
+## English
+
 Start a message with `Gol ` to give a local Codex chat a goal. Before finishing, the assistant calls the MCP tool `gol.check` with its own assessment. If the answer is false, or it skips the check, a Stop hook asks Codex to continue in the same chat. A true answer releases the turn. This is a self-check: the model can still judge its work incorrectly.
 
-## Install
+### Install
 
 Use macOS or Linux, Python 3.11+ with venv, and a local Codex installation that supports stdio MCP servers, UserPromptSubmit, Stop and Interrupt hooks. The configuration is user-wide and works across local projects. The integration was tested on macOS; Linux has not been verified.
 
@@ -17,7 +21,7 @@ codex mcp get gol
 
 In Codex Desktop open **Settings → Hooks**. In the CLI use **/hooks**. Review and allow the three user hooks that run this checkout’s `gol.py`. Start a new local chat to load the instructions and MCP server.
 
-## Try it
+### Try it
 
 Send this as an ordinary chat message:
 
@@ -27,17 +31,73 @@ You should see two checks for the same goal and a final DONE without sending a s
 
 Use `Gol stop` as a separate message or interrupt the active turn to cancel. Gol stops after eight automatic retries if completion remains unconfirmed. The built-in `/goal` command remains available.
 
-## Files and permissions
+### Files and permissions
 
 The installer registers the server in `config.toml`, merges three handlers into `hooks.json`, and adds a marked instruction block to `AGENTS.md` in `$CODEX_HOME` (default `~/.codex`). The generated configuration uses the absolute paths of this checkout and its Python environment. Run uninstall before moving either. An existing independently configured server named gol must be reconciled before installation. If you use a user-level `AGENTS.override.md`, include the instructions from `instructions.md` there as well.
 
 Only the local check tool is configured for automatic approval. The server runs over stdio. Active goal and session IDs, retry counts and completion flags are stored in `~/.local/state/gol/goals.sqlite3`; prompt text is not stored by Gol. To isolate the database, set `GOL_STATE_DIR` to the same directory for both the hooks and MCP server.
 
-## Test and uninstall
+### Test and uninstall
+
+Run the integration test with `.venv/bin/python test_cycle.py`. It uses a real MCP stdio client and server with temporary state.
+
+To uninstall Gol, run the following command from the same checkout and environment.
 
 ```sh
-.venv/bin/python test_cycle.py
 .venv/bin/python configure.py uninstall
 ```
 
-The test runs a real MCP stdio client and server against temporary state. Uninstall from the same checkout and environment, then start a new chat. Uninstall removes the Gol configuration entries and leaves the local state database available. You can then remove the checkout and its virtual environment.
+Start a new chat after uninstalling. Uninstall removes the Gol configuration entries and leaves the local state database available. You can then remove the checkout and its virtual environment.
+
+## Русский
+
+Начните сообщение с `Gol ` и опишите задачу. Например, «Gol Запусти тесты и исправь ошибки». Перед завершением работы модель сама оценивает результат и вызывает MCP-инструмент `gol.check`. Если модель передала `false` или пропустила проверку, хук `Stop` просит Codex продолжить работу в том же чате. При `true` ответ завершается. Модель может ошибиться в своей оценке.
+
+### Установка
+
+Понадобятся Python 3.11 или новее с модулем `venv` и локальная версия Codex с поддержкой MCP через stdio и хуков `UserPromptSubmit`, `Stop` и `Interrupt`. Установка действует во всех локальных проектах пользователя. Интеграцию проверили на macOS. Работа в Linux пока не проверена.
+
+Клонируйте репозиторий или скачайте и распакуйте архив в постоянную папку. Откройте её в терминале и выполните команды установки.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python configure.py install
+codex mcp get gol
+```
+
+В Codex Desktop откройте **Настройки → Hooks**, в Codex CLI введите **/hooks**. Проверьте и разрешите три пользовательских хука, которые запускают `gol.py` из этой папки. Откройте новый локальный чат, чтобы Codex загрузил инструкции и MCP-сервер.
+
+### Первый запуск
+
+Отправьте в чат одно сообщение.
+
+> Gol Проверь цикл продолжения. Вызови gol.check с completed=false и заверши ответ словом FIRST. После автоматического продолжения вызови gol.check с completed=true и ответь DONE.
+
+В чате должны появиться две проверки одной цели и итоговый ответ `DONE`. Второе сообщение отправлять не нужно. Если клиент пропускает `UserPromptSubmit`, модель сначала выводит `GOL_START`, а хук `Stop` регистрирует цель и передаёт её идентификатор.
+
+Чтобы отменить цель, прервите текущий ход или отправьте отдельное сообщение `Gol stop`. После восьми автоматических продолжений без подтверждения Gol остановится. Встроенная команда Codex `/goal` остаётся доступной.
+
+### Файлы и разрешения
+
+Установщик изменяет три файла в `$CODEX_HOME` (по умолчанию `~/.codex`).
+
+- В `config.toml` регистрирует MCP-сервер и включает автоматическое одобрение для `gol.check`.
+- В `hooks.json` добавляет три обработчика событий.
+- В `AGENTS.md` добавляет блок инструкций Gol. Если используете пользовательский `AGENTS.override.md`, добавьте в него содержимое [instructions.md](instructions.md).
+
+В настройках сохраняются абсолютные пути к папке проекта и виртуальному окружению. Перед переносом любой из этих папок удалите интеграцию и установите её заново на новом месте. Если сервер с именем `gol` уже настроен вручную, сначала устраните конфликт имён.
+
+Сервер работает через stdio. Gol хранит в `~/.local/state/gol/goals.sqlite3` идентификаторы активных целей и чатов, число продолжений и результат проверки. Текст запросов в базу не попадает. Чтобы использовать отдельную базу, задайте одинаковый путь `GOL_STATE_DIR` для хуков и MCP-сервера.
+
+### Тестирование и удаление
+
+Команда `.venv/bin/python test_cycle.py` запускает интеграционный тест с настоящими клиентом и сервером MCP через stdio. Тест использует временную базу данных.
+
+Для удаления интеграции выполните команду из той же папки и в том же окружении, где запускали установку.
+
+```sh
+.venv/bin/python configure.py uninstall
+```
+
+Скрипт удалит настройки Gol и сохранит локальную базу данных. Откройте новый чат. Теперь папку репозитория и виртуальное окружение можно удалить.
