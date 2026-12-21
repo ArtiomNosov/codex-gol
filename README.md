@@ -35,11 +35,11 @@ Use `Gol stop` as a separate message or interrupt the active turn to cancel. Gol
 
 The installer registers the server in `config.toml`, merges three handlers into `hooks.json`, and adds a marked instruction block to `AGENTS.md` in `$CODEX_HOME` (default `~/.codex`). The generated configuration uses the absolute paths of this checkout and its Python environment. Run uninstall before moving either. An existing independently configured server named gol must be reconciled before installation. If you use a user-level `AGENTS.override.md`, include the instructions from `instructions.md` there as well.
 
-Only the local check tool is configured for automatic approval. The server runs over stdio. Active goal and session IDs, retry counts and completion flags are stored in `~/.local/state/gol/goals.sqlite3`; prompt text is not stored by Gol. To isolate the database, set `GOL_STATE_DIR` to the same directory for both the hooks and MCP server.
+Only the local check tool is configured for automatic approval. The server runs over stdio. Active goal and session IDs, retry counts and completion flags are stored in `~/.local/state/gol/goals.sqlite3`; prompt text is not stored by Gol. To isolate state, set `GOL_STATE_DIR` to the same directory for hooks and MCP server. Structured JSONL events are written to `~/.local/state/gol/events.jsonl`. They include goal start, checks, cancellation, continuation, completion, retry limit and errors. Event records include session and goal IDs, never task text.
 
 ### Test and uninstall
 
-Run the integration test with `.venv/bin/python test_cycle.py`. It uses a real MCP stdio client and server with temporary state.
+Run `.venv/bin/coverage run --branch -m unittest discover` and `.venv/bin/coverage report --fail-under=100 --include='gol.py,server.py,configure.py'`. The suite uses a real MCP stdio client and server with temporary state and enforces 100% statement and branch coverage for application modules.
 
 To uninstall Gol, run the following command from the same checkout and environment.
 
@@ -47,7 +47,7 @@ To uninstall Gol, run the following command from the same checkout and environme
 .venv/bin/python configure.py uninstall
 ```
 
-Start a new chat after uninstalling. Uninstall removes the Gol configuration entries and leaves the local state database available. You can then remove the checkout and its virtual environment.
+Start a new chat after uninstalling. Uninstall removes Gol configuration entries and leaves the local state database and event log available. You can then remove the checkout and its virtual environment.
 
 ## Русский
 
@@ -88,11 +88,11 @@ codex mcp get gol
 
 В настройках сохраняются абсолютные пути к папке проекта и виртуальному окружению. Перед переносом любой из этих папок удалите интеграцию и установите её заново на новом месте. Если сервер с именем `gol` уже настроен вручную, сначала устраните конфликт имён.
 
-Сервер работает через stdio. Gol хранит в `~/.local/state/gol/goals.sqlite3` идентификаторы активных целей и чатов, число продолжений и результат проверки. Текст запросов в базу не попадает. Чтобы использовать отдельную базу, задайте одинаковый путь `GOL_STATE_DIR` для хуков и MCP-сервера.
+Сервер работает через stdio. Gol хранит в `~/.local/state/gol/goals.sqlite3` идентификаторы активных целей и чатов, число продолжений и результат проверки. Текст запросов в базу не попадает. Структурированные события записываются в JSONL-файл `~/.local/state/gol/events.jsonl`. Журнал фиксирует старт, проверки, отмену, продолжение, завершение, лимит повторов и ошибки. В события попадают идентификаторы чатов и целей, но не текст задач.
 
 ### Тестирование и удаление
 
-Команда `.venv/bin/python test_cycle.py` запускает интеграционный тест с настоящими клиентом и сервером MCP через stdio. Тест использует временную базу данных.
+Запустите `.venv/bin/coverage run --branch -m unittest discover`, затем `.venv/bin/coverage report --fail-under=100 --include='gol.py,server.py,configure.py'`. Набор использует настоящий MCP-клиент и сервер через stdio с временной базой и требует полного покрытия строк и ветвей модулей приложения.
 
 Для удаления интеграции выполните команду из той же папки и в том же окружении, где запускали установку.
 
@@ -100,4 +100,4 @@ codex mcp get gol
 .venv/bin/python configure.py uninstall
 ```
 
-Скрипт удалит настройки Gol и сохранит локальную базу данных. Откройте новый чат. Теперь папку репозитория и виртуальное окружение можно удалить.
+Скрипт удалит настройки Gol и сохранит локальную базу и журнал событий. Откройте новый чат. Теперь папку репозитория и виртуальное окружение можно удалить.

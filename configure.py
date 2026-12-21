@@ -86,10 +86,10 @@ def configure(home, remove):
             atomic_write(p, text)
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["install", "uninstall"])
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.action == "install":
         from mcp.server.fastmcp import FastMCP  # Check the interpreter used by Codex.
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve()
@@ -101,3 +101,7 @@ if __name__ == "__main__":
     finally:
         os.close(fd)
     print(f"Gol {args.action} complete.")
+
+
+if __name__ == "__main__":
+    main()  # pragma: no cover
