@@ -3,20 +3,23 @@ import json
 import logging
 import os
 import re
+import re
 import sqlite3
 import sys
+from datetime import datetime, timezone
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-MAX_CONTINUES = 8
+MAX_CONTINUES = 100
 
 
 logger = logging.getLogger("gol")
 
 
 def log_event(event, session=None, goal_id=None, **fields):
-    record = {"event": event, "session_id": session, "goal_id": goal_id, **fields}
+    record = {"timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+              "event": event, "session_id": session, "goal_id": goal_id, **fields}
     logger.info(json.dumps(record, ensure_ascii=False, separators=(",", ":")))
 
 
@@ -24,7 +27,7 @@ def configure_logging():
     path = Path(os.environ.get("GOL_STATE_DIR", Path.home() / ".local/state/gol"))
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     handler = logging.FileHandler(path / "events.jsonl", encoding="utf-8")
-    handler.setFormatter(logging.Formatter("%(asctime)sZ %(message)s", "%Y-%m-%dT%H:%M:%S"))
+    handler.setFormatter(logging.Formatter("%(message)s"))
     for old_handler in logger.handlers[:]:
         old_handler.close()
         logger.removeHandler(old_handler)
@@ -67,7 +70,53 @@ def guidance(goal_id):
     return (f"Use gol.check with goal_id={goal_id} for this Gol task. "
             "This is a self-assessment. Check the original user request before finishing. "
             "Pass completed=true only when the whole goal is met. Otherwise pass false "
-            "and continue working. Respect user cancellation.")
+            "and continue working. Before finishing a Gol turn, end with one metadata line: "
+            "GOL_PROGRESS {\"kind\":\"work|test|blocked|none\",\"files_changed\":true,"
+            "\"test_exit_code\":0}. Report only facts. Do not include task text, file contents, "
+            "or paths. Respect user cancellation.")
+
+
+def progress_metadata(message):
+    match = re.search(r"^GOL_PROGRESS (\{.*\})$", message, re.MULTILINE)
+    if not match:
+        return None
+    try:
+        data = json.loads(match.group(1))
+    except json.JSONDecodeError:
+        return {"kind": "invalid"}
+    kind = data.get("kind")
+    if kind not in {"work", "test", "blocked", "none"}:
+        kind = "invalid"
+    test_code = data.get("test_exit_code")
+    return {"kind": kind, "files_changed": data.get("files_changed") is True,
+            "test_exit_code": test_code if type(test_code) is int else None}
+
+
+def goal_summary(goal_id):
+    path = Path(os.environ.get("GOL_STATE_DIR", Path.home() / ".local/state/gol")) / "events.jsonl"
+    events = []
+    if path.exists():
+        with path.open(encoding="utf-8") as stream:
+            for line in stream:
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if event.get("goal_id") == goal_id:
+                    events.append(event)
+    checks = [event for event in events if event.get("event") == "goal_assessed"]
+    continuations = [event for event in events if event.get("event") == "continuation_requested"]
+    cancelled = [event for event in events if event.get("event") == "goal_cancelled"]
+    errors = [event for event in events if event.get("event") in {"tool_error", "check_rejected", "hook_error"}]
+    tests = [event for event in events if event.get("event") == "progress_report" and event.get("test_exit_code") is not None]
+    starts = [event for event in events if event.get("event") == "goal_started"]
+    ends = [event for event in events if event.get("event") in {"goal_finished", "continuation_limit", "goal_cancelled"}]
+    return {"goal_id": goal_id, "started_at": starts[0].get("timestamp") if starts else None,
+            "ended_at": ends[-1].get("timestamp") if ends else None,
+            "checks_false": sum(event.get("completed") is False for event in checks),
+            "checks_true": sum(event.get("completed") is True for event in checks),
+            "continuations": len(continuations), "cancellations": len(cancelled),
+            "mcp_errors": len(errors), "last_test_exit_code": tests[-1].get("test_exit_code") if tests else None}
 
 
 def hook(event):
@@ -99,6 +148,11 @@ def hook(event):
         if name == "UserPromptSubmit":
             return {"hookSpecificOutput": {"hookEventName": name, "additionalContext": guidance(goal_id)}}
         if name == "Stop":
+            progress = progress_metadata(marker)
+            if progress:
+                log_event("progress_report", session, goal_id, attempt=attempts,
+                          kind=progress["kind"], files_changed=progress["files_changed"],
+                          test_exit_code=progress["test_exit_code"])
             if completed or attempts >= MAX_CONTINUES:
                 db.execute("DELETE FROM goals WHERE session=?", (session,))
                 log_event("goal_finished" if completed else "continuation_limit", session, goal_id,
@@ -112,6 +166,11 @@ def hook(event):
 
 def main():
     configure_logging()
+    if sys.argv[1:2] == ["summary"]:
+        if len(sys.argv) != 3:
+            raise SystemExit("usage: gol.py summary GOAL_ID")
+        print(json.dumps(goal_summary(sys.argv[2]), ensure_ascii=False, indent=2))
+        return
     try:
         print(json.dumps(hook(json.load(sys.stdin)), ensure_ascii=False))
     except Exception as error:

@@ -29,13 +29,15 @@ Send this as an ordinary chat message:
 
 You should see two checks for the same goal and a final DONE without sending a second message. On clients that skip UserPromptSubmit, the assistant first emits `GOL_START`; the Stop hook then supplies the goal ID automatically.
 
-Use `Gol stop` as a separate message or interrupt the active turn to cancel. Gol stops after eight automatic retries if completion remains unconfirmed. The built-in `/goal` command remains available.
+Use `Gol stop` as a separate message or interrupt the active turn to cancel. Gol stops after 100 automatic retries if completion remains unconfirmed. The built-in `/goal` command remains available.
 
 ### Files and permissions
 
 The installer registers the server in `config.toml`, merges three handlers into `hooks.json`, and adds a marked instruction block to `AGENTS.md` in `$CODEX_HOME` (default `~/.codex`). The generated configuration uses the absolute paths of this checkout and its Python environment. Run uninstall before moving either. An existing independently configured server named gol must be reconciled before installation. If you use a user-level `AGENTS.override.md`, include the instructions from `instructions.md` there as well.
 
-Only the local check tool is configured for automatic approval. The server runs over stdio. Active goal and session IDs, retry counts and completion flags are stored in `~/.local/state/gol/goals.sqlite3`; prompt text is not stored by Gol. To isolate state, set `GOL_STATE_DIR` to the same directory for hooks and MCP server. Structured JSONL events are written to `~/.local/state/gol/events.jsonl`. They include goal start, checks, cancellation, continuation, completion, retry limit and errors. Event records include session and goal IDs, never task text.
+Only the local check tool is configured for automatic approval. The server runs over stdio. Active goal and session IDs, retry counts and completion flags are stored in `~/.local/state/gol/goals.sqlite3`; prompt text is not stored by Gol. To isolate state, set `GOL_STATE_DIR` to the same directory for hooks and MCP server. Structured JSONL events are written to `~/.local/state/gol/events.jsonl` with UTC ISO 8601 timestamps. They include goal start, checks, cancellation, continuation, completion, retry limit and errors. Event records include session and goal IDs, never task text.
+
+Before ending a Gol turn, report safe progress metadata on a final line such as `GOL_PROGRESS {"kind":"test","files_changed":true,"test_exit_code":0}`. The hook records the attempt number, progress kind, file-change boolean and test exit code. Do not put task text, file contents or paths in this line. Read an aggregate summary with `.venv/bin/python gol.py summary GOAL_ID`.
 
 ### Test and uninstall
 
@@ -76,7 +78,7 @@ codex mcp get gol
 
 В чате должны появиться две проверки одной цели и итоговый ответ `DONE`. Второе сообщение отправлять не нужно. Если клиент пропускает `UserPromptSubmit`, модель сначала выводит `GOL_START`, а хук `Stop` регистрирует цель и передаёт её идентификатор.
 
-Чтобы отменить цель, прервите текущий ход или отправьте отдельное сообщение `Gol stop`. После восьми автоматических продолжений без подтверждения Gol остановится. Встроенная команда Codex `/goal` остаётся доступной.
+Чтобы отменить цель, прервите текущий ход или отправьте отдельное сообщение `Gol stop`. После 100 автоматических продолжений без подтверждения Gol остановится. Встроенная команда Codex `/goal` остаётся доступной.
 
 ### Файлы и разрешения
 
@@ -88,7 +90,9 @@ codex mcp get gol
 
 В настройках сохраняются абсолютные пути к папке проекта и виртуальному окружению. Перед переносом любой из этих папок удалите интеграцию и установите её заново на новом месте. Если сервер с именем `gol` уже настроен вручную, сначала устраните конфликт имён.
 
-Сервер работает через stdio. Gol хранит в `~/.local/state/gol/goals.sqlite3` идентификаторы активных целей и чатов, число продолжений и результат проверки. Текст запросов в базу не попадает. Структурированные события записываются в JSONL-файл `~/.local/state/gol/events.jsonl`. Журнал фиксирует старт, проверки, отмену, продолжение, завершение, лимит повторов и ошибки. В события попадают идентификаторы чатов и целей, но не текст задач.
+Сервер работает через stdio. Gol хранит в `~/.local/state/gol/goals.sqlite3` идентификаторы активных целей и чатов, число продолжений и результат проверки. Текст запросов в базу не попадает. Структурированные события записываются в JSONL-файл `~/.local/state/gol/events.jsonl` с временными метками UTC в формате ISO 8601. Журнал фиксирует старт, проверки, отмену, продолжение, завершение, лимит повторов и ошибки. В события попадают идентификаторы чатов и целей, но не текст задач.
+
+Перед завершением хода Gol модель добавляет последней строкой безопасные метаданные, например `GOL_PROGRESS {"kind":"test","files_changed":true,"test_exit_code":0}`. Хук записывает номер попытки, тип продвижения, признак изменения файлов и код завершения тестов. Не включайте в эту строку текст задачи, содержимое файлов или пути. Итоговую сводку можно получить командой `.venv/bin/python gol.py summary GOAL_ID`.
 
 ### Тестирование и удаление
 

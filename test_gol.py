@@ -112,10 +112,51 @@ class GolTests(unittest.TestCase):
     def test_logging_is_jsonl_and_excludes_prompt(self):
         gol.configure_logging()
         self.event("UserPromptSubmit", prompt="Gol private task text")
-        records = [line.split("Z ", 1)[1] for line in (self.state / "events.jsonl").read_text().splitlines()]
+        records = (self.state / "events.jsonl").read_text().splitlines()
         data = [json.loads(record) for record in records]
+        self.assertIn("+00:00", data[0]["timestamp"])
         self.assertTrue(any(item["event"] == "goal_started" for item in data))
         self.assertTrue(all("private task text" not in record for record in records))
+
+    def test_progress_metadata_validation(self):
+        self.assertIsNone(gol.progress_metadata("ordinary final answer"))
+        self.assertEqual(gol.progress_metadata('GOL_PROGRESS {"kind":"test","files_changed":true,"test_exit_code":1}'),
+                         {"kind": "test", "files_changed": True, "test_exit_code": 1})
+        self.assertEqual(gol.progress_metadata('GOL_PROGRESS {bad}'), {"kind": "invalid"})
+        self.assertEqual(gol.progress_metadata('GOL_PROGRESS {"kind":"secret","test_exit_code":false}'),
+                         {"kind": "invalid", "files_changed": False, "test_exit_code": None})
+
+    def test_summary_counts_goal_events_and_ignores_bad_lines(self):
+        goal = self.start()
+        self.event("Stop", last_assistant_message='GOL_PROGRESS {"kind":"test","files_changed":true,"test_exit_code":0}')
+        gol.assess(goal, False)
+        self.event("Stop")
+        gol.assess(goal, True)
+        self.event("Stop")
+        with (self.state / "events.jsonl").open("a") as stream:
+            stream.write("bad-json\\n")
+        summary = gol.goal_summary(goal)
+        self.assertEqual((summary["checks_false"], summary["checks_true"], summary["continuations"]), (1, 1, 2))
+        self.assertEqual(summary["last_test_exit_code"], 0)
+        self.assertIsNotNone(summary["started_at"])
+        self.assertIsNotNone(summary["ended_at"])
+        self.assertEqual(gol.goal_summary("missing")["checks_true"], 0)
+
+    def test_summary_when_log_is_missing(self):
+        with patch.dict(os.environ, {"GOL_STATE_DIR": str(self.state / "absent")}):
+            self.assertEqual(gol.goal_summary("missing"), {
+                "goal_id": "missing", "started_at": None, "ended_at": None,
+                "checks_false": 0, "checks_true": 0, "continuations": 0,
+                "cancellations": 0, "mcp_errors": 0, "last_test_exit_code": None})
+
+    def test_summary_cli(self):
+        with patch.object(gol, "configure_logging"), patch.object(sys, "argv", ["gol.py", "summary", "id"]), \
+                patch("builtins.print") as output:
+            gol.main()
+        self.assertIn('"goal_id": "id"', output.call_args.args[0])
+        with patch.object(gol, "configure_logging"), patch.object(sys, "argv", ["gol.py", "summary"]):
+            with self.assertRaises(SystemExit):
+                gol.main()
 
     def test_hook_cli_success_and_failure(self):
         environment = {**os.environ, "GOL_STATE_DIR": str(self.state)}
